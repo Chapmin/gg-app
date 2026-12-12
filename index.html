@@ -30,10 +30,12 @@ function setup(msg){
   const c=C.get();
   root.innerHTML=`<img class="logo" src="icon-192.png" alt=""><h1>Gains &amp; Grains</h1><p>One-time setup for this phone.</p>${(!(navigator.standalone||matchMedia("(display-mode: standalone)").matches))?`<div style="background:#1f1928;border:1px solid #f0386e;border-radius:12px;padding:12px;font-size:14px;color:#f6f2fa;margin:-6px 0 8px">📲 <b>Do this first:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, then open the app from the new icon and set it up there. iPhone keeps home-screen apps separate from Safari, so setting up here won’t carry over.</div>`:""}
   <form id="f"><label>Data repository<input name="repo" value="${esc(c.repo||'Chapmin/gg-data')}" placeholder="username/repo-name" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
-  <label>GitHub access key<input name="token" type="password" value="${esc(c.token)}" placeholder="github_pat_…" autocomplete="off" required><small>Stays on this phone only.</small></label>
+  <label>GitHub access key<input name="token" type="password" value="${esc(c.token)}" placeholder="github_pat_… or paste the setup link" autocomplete="off" required><small>Paste the key, or the whole setup link your partner texted you. Stays on this phone only.</small></label>
   <label>Claude API key (optional)<input name="ai" type="password" value="${esc(c.ai)}" placeholder="sk-ant-… — for photo food logging and date ideas" autocomplete="off"><small>Leave blank to skip. Also stays on this phone.</small></label>
   <button id="go">Open the app</button><div class="err" id="err">${esc(msg||'')}</div></form>`;
   document.getElementById('f').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const go=document.getElementById('go');go.disabled=true;go.textContent='Checking…';
+    const tk=String(fd.get('token')).trim();const lk=tk.match(/#gg=([A-Za-z0-9_\-]+)/);
+    if(lk){try{const j=JSON.parse(decodeURIComponent(escape(atob(lk[1].replace(/-/g,'+').replace(/_/g,'/')))));fd.set('repo',j.r||fd.get('repo'));fd.set('token',j.t||'');if(j.a&&!fd.get('ai'))fd.set('ai',j.a)}catch(e){}}
     const repo=String(fd.get('repo')).trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');
     C.set('repo',repo);C.set('token',String(fd.get('token')).trim());C.set('ai',String(fd.get('ai')||'').trim()||null);
     try{const r=await C.gh('');if(r.status===401)throw new Error('That GitHub key was not accepted.');if(r.status===404)throw new Error('Can’t find that repository with this key.');if(!r.ok)throw new Error('GitHub error '+r.status);
