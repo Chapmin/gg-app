@@ -29,7 +29,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 function setup(msg){
   const c=C.get();
   root.innerHTML=`<img class="logo" src="icon-192.png" alt=""><h1>Gains &amp; Grains</h1><p>One-time setup for this phone.</p>
-  <form id="f"><label>Data repository<input name="repo" value="${esc(c.repo)}" placeholder="username/repo-name" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+  <form id="f"><label>Data repository<input name="repo" value="${esc(c.repo||'Chapmin/gg-data')}" placeholder="username/repo-name" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
   <label>GitHub access key<input name="token" type="password" value="${esc(c.token)}" placeholder="github_pat_…" autocomplete="off" required><small>Stays on this phone only.</small></label>
   <label>Claude API key (optional)<input name="ai" type="password" value="${esc(c.ai)}" placeholder="sk-ant-… — for photo food logging and date ideas" autocomplete="off"><small>Leave blank to skip. Also stays on this phone.</small></label>
   <button id="go">Open the app</button><div class="err" id="err">${esc(msg||'')}</div></form>`;
