@@ -55,6 +55,15 @@ window.ggSetup=()=>{const ov=document.createElement('div');ov.style.cssText='pos
   b.querySelector('#ggx').onclick=()=>ov.remove();
   b.querySelector('#ggre').onclick=()=>{if(C.pending()&&!confirm('Some changes haven’t synced yet. Continue anyway?'))return;sessionStorage.setItem('ggsetup','1');location.reload()};
 };
+function mount(html){
+  const d=new DOMParser().parseFromString(html,'text/html');
+  for(const a of d.documentElement.attributes)document.documentElement.setAttribute(a.name,a.value);
+  document.head.replaceChildren(...[...d.head.childNodes].map(n=>document.importNode(n,true)));
+  document.body.replaceChildren(...[...d.body.childNodes].map(n=>document.importNode(n,true)));
+  for(const a of d.body.attributes)document.body.setAttribute(a.name,a.value);
+  for(const old of document.querySelectorAll('script')){const s=document.createElement('script');for(const a of old.attributes)s.setAttribute(a.name,a.value);s.textContent=old.textContent;old.replaceWith(s)}
+}
+window.addEventListener('error',e=>{const v=document.getElementById('view');if(v&&!v.innerHTML.trim())v.innerHTML='<div style="padding:20px;color:#ff8f8f">Error: '+String(e.message||'unknown').replace(/</g,'&lt;')+'</div>'});
 async function boot(){
   const m=location.hash.match(/^#gg=([A-Za-z0-9_\-]+)/);
   if(m){try{const j=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));if(j.r)C.set('repo',j.r);if(j.t)C.set('token',j.t);if(j.a)C.set('ai',j.a)}catch(e){}history.replaceState(null,'',location.pathname+'#calendar')}
@@ -69,7 +78,7 @@ async function boot(){
   if(!html)return setup('Can’t reach GitHub. Check your connection and try again.');
   html=html.replace('<head>','<head><meta name="theme-color" content="#0d0a13"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">');
   html=html.replace('</body>','<div id="ggsync" style="position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:8px;z-index:9998;width:8px;height:8px;border-radius:50%;background:#f0386e;opacity:0;transition:opacity .3s;pointer-events:none" title="Syncing"></div></body>');
-  document.open();document.write(html);document.close();C.attach();
+  try{mount(html)}catch(err){return setup('Couldn’t start the app: '+(err&&err.message||err))}C.attach();
 }
 boot();
 })();
