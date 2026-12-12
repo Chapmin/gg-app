@@ -28,7 +28,7 @@ const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 function setup(msg){
   const c=C.get();
-  root.innerHTML=`<img class="logo" src="icon-192.png" alt=""><h1>Gains &amp; Grains</h1><p>One-time setup for this phone.</p>
+  root.innerHTML=`<img class="logo" src="icon-192.png" alt=""><h1>Gains &amp; Grains</h1><p>One-time setup for this phone.</p>${(!(navigator.standalone||matchMedia("(display-mode: standalone)").matches))?`<div style="background:#1f1928;border:1px solid #f0386e;border-radius:12px;padding:12px;font-size:14px;color:#f6f2fa;margin:-6px 0 8px">📲 <b>Do this first:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, then open the app from the new icon and set it up there. iPhone keeps home-screen apps separate from Safari, so setting up here won’t carry over.</div>`:""}
   <form id="f"><label>Data repository<input name="repo" value="${esc(c.repo||'Chapmin/gg-data')}" placeholder="username/repo-name" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
   <label>GitHub access key<input name="token" type="password" value="${esc(c.token)}" placeholder="github_pat_…" autocomplete="off" required><small>Stays on this phone only.</small></label>
   <label>Claude API key (optional)<input name="ai" type="password" value="${esc(c.ai)}" placeholder="sk-ant-… — for photo food logging and date ideas" autocomplete="off"><small>Leave blank to skip. Also stays on this phone.</small></label>
