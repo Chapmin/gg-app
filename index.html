@@ -2,13 +2,13 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Gains &amp; Grains</title>
-<meta name="theme-color" content="#0d0a13"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Gains &amp; Grains">
 <meta name="robots" content="noindex,nofollow">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:#0d0a13;color:#f1ede3;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;padding:24px}
+body{margin:0;min-height:100vh;background:#000000;color:#f1ede3;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;padding:24px}
 .box{width:100%;max-width:420px}
 .logo{width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 14px}
 h1{font-size:26px;text-align:center;margin:0 0 4px;letter-spacing:-.02em}p{color:#a39cb3;margin:0 0 18px;text-align:center;font-size:14px}
@@ -43,7 +43,7 @@ function setup(msg){
       location.reload();
     }catch(err){go.disabled=false;go.textContent='Open the app';document.getElementById('err').textContent=err.message||'Could not connect.'}};
 }
-window.ggSetup=()=>{const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:9999;background:#0d0a13;overflow:auto;display:grid;place-items:center;padding:24px';
+window.ggSetup=()=>{const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:9999;background:#000000;overflow:auto;display:grid;place-items:center;padding:24px';
   const b=document.createElement('div');b.className='box';ov.appendChild(b);document.body.appendChild(ov);
   const st=document.createElement('style');st.textContent=document.querySelector('style')?'':'';
   b.innerHTML=`<h1 style="font:700 24px system-ui;color:#f1ede3;text-align:center">Phone setup</h1><p style="color:#a39cb3;text-align:center;font:14px system-ui">Change the keys saved on this phone.</p>
@@ -78,7 +78,7 @@ async function boot(){
   }catch(err){if(err.status===401)return setup('Your GitHub key stopped working. Enter a new one.');if(err.status===404)return setup('Can’t find the app in that repository.')}
   html=html||cached;
   if(!html)return setup('Can’t reach GitHub. Check your connection and try again.');
-  html=html.replace('<head>','<head><meta name="theme-color" content="#0d0a13"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">');
+  html=html.replace('<head>','<head><meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">');
   html=html.replace('</body>','<div id="ggsync" style="position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:8px;z-index:9998;width:8px;height:8px;border-radius:50%;background:#f0386e;opacity:0;transition:opacity .3s;pointer-events:none" title="Syncing"></div></body>');
   try{mount(html)}catch(err){return setup('Couldn’t start the app: '+(err&&err.message||err))}C.attach();
 }
