@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><base href="../">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Calendar</title>
+<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Calendar">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="/gg-app/cal/manifest.webmanifest"><link rel="icon" href="/gg-app/cal/icon-192.png"><link rel="apple-touch-icon" href="/gg-app/cal/apple-touch-icon.png">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#000000;color:#f1ede3;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;padding:24px}
+.box{width:100%;max-width:420px}
+.logo{width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 14px}
+h1{font-size:26px;text-align:center;margin:0 0 4px;letter-spacing:-.02em}p{color:#a39cb3;margin:0 0 18px;text-align:center;font-size:14px}
+label{display:block;font-size:13px;font-weight:600;color:#cfc8dc;margin:12px 0 6px}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #2c2438;background:#141019;color:#f1ede3;font-size:16px}
+small{display:block;color:#8a958d;font-size:12px;margin-top:5px}
+button{width:100%;margin-top:20px;padding:15px;border:0;border-radius:14px;background:linear-gradient(120deg,#ff8a42,#f0386e 55%,#7c3aed);color:#fff;font-weight:700;font-size:16px}
+button:disabled{opacity:.6}.err{color:#ff8f8f;text-align:center;font-size:14px;min-height:20px;margin-top:12px}
+.spin{width:36px;height:36px;border-radius:50%;border:3px solid #2c2438;border-top-color:#f0386e;animation:s 1s linear infinite;margin:0 auto}@keyframes s{to{transform:rotate(360deg)}}
+</style></head><body>
+<div class="box" id="root"><div class="spin"></div></div>
+<script src="backend.js"></script>
+<script>
+(()=>{
+const root=document.getElementById('root');const C=window.ggCfg;
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+function setup(msg){
+  const c=C.get();
+  root.innerHTML=`<img class="logo" src="icon-192.png" alt=""><h1>Gains &amp; Grains</h1><p>One-time setup for this phone.</p>${(!(navigator.standalone||matchMedia("(display-mode: standalone)").matches))?`<div style="background:#1f1928;border:1px solid #f0386e;border-radius:12px;padding:12px;font-size:14px;color:#f6f2fa;margin:-6px 0 8px">📲 <b>Do this first:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, then open the app from the new icon and set it up there. iPhone keeps home-screen apps separate from Safari, so setting up here won’t carry over.</div>`:""}
+  <form id="f"><label>Data repository<input name="repo" value="${esc(c.repo||'Chapmin/gg-data')}" placeholder="username/repo-name" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+  <label>GitHub access key<input name="token" type="password" value="${esc(c.token)}" placeholder="github_pat_… or paste the setup link" autocomplete="off" required><small>Paste the key, or the whole setup link your partner texted you. Stays on this phone only.</small></label>
+  <label>Claude API key (optional)<input name="ai" type="password" value="${esc(c.ai)}" placeholder="sk-ant-… — for photo food logging and date ideas" autocomplete="off"><small>Leave blank to skip. Also stays on this phone.</small></label>
+  <button id="go">Open the app</button><div class="err" id="err">${esc(msg||'')}</div></form>`;
+  document.getElementById('f').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const go=document.getElementById('go');go.disabled=true;go.textContent='Checking…';
+    const tk=String(fd.get('token')).trim();const lk=tk.match(/#gg=([A-Za-z0-9_\-]+)/);
+    if(lk){try{const j=JSON.parse(decodeURIComponent(escape(atob(lk[1].replace(/-/g,'+').replace(/_/g,'/')))));fd.set('repo',j.r||fd.get('repo'));fd.set('token',j.t||'');if(j.a&&!fd.get('ai'))fd.set('ai',j.a)}catch(e){}}
+    const repo=String(fd.get('repo')).trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');
+    C.set('repo',repo);C.set('token',String(fd.get('token')).trim());C.set('ai',String(fd.get('ai')||'').trim()||null);
+    try{const r=await C.gh('');if(r.status===401)throw new Error('That GitHub key was not accepted.');if(r.status===404)throw new Error('Can’t find that repository with this key.');if(!r.ok)throw new Error('GitHub error '+r.status);
+      const j=await r.json();if(j.permissions&&!j.permissions.push)throw new Error('This key can read but not save. Give it “Contents: Read and write”.');
+      location.reload();
+    }catch(err){go.disabled=false;go.textContent='Open the app';document.getElementById('err').textContent=err.message||'Could not connect.'}};
+}
+window.ggSetup=()=>{const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:9999;background:#000000;overflow:auto;display:grid;place-items:center;padding:24px';
+  const b=document.createElement('div');b.className='box';ov.appendChild(b);document.body.appendChild(ov);
+  const st=document.createElement('style');st.textContent=document.querySelector('style')?'':'';
+  b.innerHTML=`<h1 style="font:700 24px system-ui;color:#f1ede3;text-align:center">Phone setup</h1><p style="color:#a39cb3;text-align:center;font:14px system-ui">Change the keys saved on this phone.</p>
+  <button style="width:100%;padding:15px;border:0;border-radius:14px;background:linear-gradient(120deg,#ff8a42,#f0386e 55%,#7c3aed);color:#fff;font:700 16px system-ui;margin-top:12px" id="ggre">Edit keys</button>
+  <button style="width:100%;padding:15px;border:1px solid #2c2438;border-radius:14px;background:none;color:#f1ede3;font:600 16px system-ui;margin-top:10px" id="ggshare">📲 Send setup link to your partner</button>
+  <p style="color:#a39cb3;font:12px system-ui;text-align:center;margin:6px 0 0">Opens this app on their phone already set up. Send it only to them — it contains the key.</p>
+  <button style="width:100%;padding:15px;border:1px solid #2c2438;border-radius:14px;background:none;color:#f1ede3;font:600 16px system-ui;margin-top:10px" id="ggx">Cancel</button>`;
+  b.querySelector('#ggshare').onclick=async()=>{const c=C.get();const enc=btoa(unescape(encodeURIComponent(JSON.stringify({r:c.repo,t:c.token,a:c.ai||undefined})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const url=location.origin+location.pathname+'#gg='+enc;
+    try{if(navigator.share){await navigator.share({title:'Gains & Grains',text:'Tap to open our app (already set up):',url})}else{await navigator.clipboard.writeText(url);alert('Link copied — send it to your partner.')}}catch(e){}};
+  b.querySelector('#ggx').onclick=()=>ov.remove();
+  b.querySelector('#ggre').onclick=()=>{if(C.pending()&&!confirm('Some changes haven’t synced yet. Continue anyway?'))return;sessionStorage.setItem('ggsetup','1');location.reload()};
+};
+function mount(html){
+  const d=new DOMParser().parseFromString(html,'text/html');
+  for(const a of d.documentElement.attributes)document.documentElement.setAttribute(a.name,a.value);
+  document.head.replaceChildren(...[...d.head.childNodes].map(n=>document.importNode(n,true)));
+  document.body.replaceChildren(...[...d.body.childNodes].map(n=>document.importNode(n,true)));
+  for(const a of d.body.attributes)document.body.setAttribute(a.name,a.value);
+  for(const old of document.querySelectorAll('script')){const s=document.createElement('script');for(const a of old.attributes)s.setAttribute(a.name,a.value);s.textContent=old.textContent;old.replaceWith(s)}
+}
+window.addEventListener('error',e=>{const v=document.getElementById('view');if(v&&!v.innerHTML.trim())v.innerHTML='<div style="padding:20px;color:#ff8f8f">Error: '+String(e.message||'unknown').replace(/</g,'&lt;')+'</div>'});
+async function boot(){
+  const m=location.hash.match(/^#gg=([A-Za-z0-9_\-]+)/);
+  if(m){try{const j=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));if(j.r)C.set('repo',j.r);if(j.t)C.set('token',j.t);if(j.a)C.set('ai',j.a)}catch(e){}history.replaceState(null,'',location.pathname+'#calonly')}
+  const c=C.get();
+  if(!c.repo||!c.token||sessionStorage.getItem('ggsetup')){sessionStorage.removeItem('ggsetup');return setup()}
+  let html=null;const cached=localStorage.getItem('ggb_app');
+  try{
+    const f=await Promise.race([C.readFile('app/index.html',null),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),cached?3500:15000))]);
+    if(f.text){html=f.text;try{localStorage.setItem('ggb_app',html)}catch(e){}}
+  }catch(err){if(err.status===401)return setup('Your GitHub key stopped working. Enter a new one.');if(err.status===404)return setup('Can’t find the app in that repository.')}
+  html=html||cached;
+  if(!html)return setup('Can’t reach GitHub. Check your connection and try again.');
+  html=html.replace('<head>','<head><meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">');
+  html=html.replace('</body>','<div id="ggsync" style="position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:8px;z-index:9998;width:8px;height:8px;border-radius:50%;background:#f0386e;opacity:0;transition:opacity .3s;pointer-events:none" title="Syncing"></div></body>');
+  try{mount(html)}catch(err){return setup('Couldn’t start the app: '+(err&&err.message||err))}C.attach();
+}
+boot();
+})();
+</script>
+</body></html>
