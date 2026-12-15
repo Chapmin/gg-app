@@ -1,0 +1,14 @@
+{
+  "appId": "com.chapmin.gainsandgrains",
+  "appName": "Gains & Grains",
+  "webDir": "www",
+  "server": {
+    "url": "https://chapmin.github.io/gg-app/",
+    "allowNavigation": ["chapmin.github.io", "api.github.com", "raw.githubusercontent.com", "api.anthropic.com"]
+  },
+  "ios": { "contentInset": "never", "backgroundColor": "#0b0b0d", "limitsNavigationsToAppBoundDomains": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#0b0b0d", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "overlaysWebView": true }
+  }
+}
