@@ -44,6 +44,7 @@ async function refresh(n,force){
 }
 let chain=Promise.resolve();let syncing=0;
 function setSync(){const el=document.getElementById('ggsync');if(el)el.style.opacity=syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}
+function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
 function flushSoon(n){clearTimeout(flushSoon['t'+n]);flushSoon['t'+n]=setTimeout(()=>{chain=chain.then(()=>flush(n)).catch(e=>console.warn('flush',n,e))},350)}
 async function flush(n){
   if(!queue[n]||!queue[n].length)return;
@@ -54,7 +55,7 @@ async function flush(n){
       const docs={...server[n].docs};for(const o of ops){if(o.data==null)delete docs[o.id];else docs[o.id]=o.data}
       const body={message:'update '+n,content:enc(JSON.stringify(docs)),branch:cfg().branch};if(server[n].sha)body.sha=server[n].sha;
       let r;try{r=await gh('/contents/data/'+n+'.json',{method:'PUT',body:JSON.stringify(body)})}catch(e){r=null}
-      if(r&&r.ok){const j=await r.json();server[n]={sha:j.content.sha,docs,etag:null};queue[n].splice(0,take);persist(n);if(!queue[n].length)break;continue}
+      if(r&&r.ok){const j=await r.json();server[n]={sha:j.content.sha,docs,etag:null};queue[n].splice(0,take);persist(n);if(!queue[n].length){flashSynced();break}continue}
       if(r&&(r.status===409||r.status===422)){await refresh(n,true);continue}
       // offline or other error: keep queued and retry later
       setTimeout(()=>flushSoon(n),15000);break;
@@ -79,7 +80,8 @@ async function poll(){
     if(sha!==lastHead){lastHead=sha;await Promise.all(Object.keys(listeners).map(n=>refresh(n).catch(()=>{})))}
   }catch(e){}
 }
-setInterval(poll,20000);
+setInterval(poll,5000);
+window.addEventListener('focus',()=>poll());window.addEventListener('pageshow',()=>poll());
 function attach(){document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)}})}
 window.addEventListener('online',()=>{for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)});
 
