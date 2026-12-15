@@ -48,12 +48,8 @@ window.ggSetup=()=>{const ov=document.createElement('div');ov.style.cssText='pos
   const st=document.createElement('style');st.textContent=document.querySelector('style')?'':'';
   b.innerHTML=`<h1 style="font:700 24px system-ui;color:#f1ede3;text-align:center">Phone setup</h1><p style="color:#a39cb3;text-align:center;font:14px system-ui">Change the keys saved on this phone.</p>
   <button style="width:100%;padding:15px;border:0;border-radius:14px;background:linear-gradient(120deg,#ff8a42,#f0386e 55%,#7c3aed);color:#fff;font:700 16px system-ui;margin-top:12px" id="ggre">Edit keys</button>
-  <button style="width:100%;padding:15px;border:1px solid #2c2438;border-radius:14px;background:none;color:#f1ede3;font:600 16px system-ui;margin-top:10px" id="ggshare">📲 Send setup link to your partner</button>
-  <p style="color:#a39cb3;font:12px system-ui;text-align:center;margin:6px 0 0">Opens this app on their phone already set up. Send it only to them — it contains the key.</p>
+  <p style="color:#a39cb3;font:13px system-ui;text-align:center;margin:14px 0 0">To set up your partner's phone, make them their <b>own</b> GitHub key and type it in on their phone. Setup links that contain a key are turned off for safety.</p>
   <button style="width:100%;padding:15px;border:1px solid #2c2438;border-radius:14px;background:none;color:#f1ede3;font:600 16px system-ui;margin-top:10px" id="ggx">Cancel</button>`;
-  b.querySelector('#ggshare').onclick=async()=>{const c=C.get();const enc=btoa(unescape(encodeURIComponent(JSON.stringify({r:c.repo,t:c.token,a:c.ai||undefined})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-    const url=location.origin+location.pathname+'#gg='+enc;
-    try{if(navigator.share){await navigator.share({title:'Gains & Grains',text:'Tap to open our app (already set up):',url})}else{await navigator.clipboard.writeText(url);alert('Link copied — send it to your partner.')}}catch(e){}};
   b.querySelector('#ggx').onclick=()=>ov.remove();
   b.querySelector('#ggre').onclick=()=>{if(C.pending()&&!confirm('Some changes haven’t synced yet. Continue anyway?'))return;sessionStorage.setItem('ggsetup','1');location.reload()};
 };

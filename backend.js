@@ -33,13 +33,15 @@ const queue={};    // name -> [{id,data|null}]
 const listeners={};// name -> [fn]
 function persist(n){lsSet('c_'+n,JSON.stringify(server[n]));lsSet('q_'+n,JSON.stringify(queue[n]||[]))}
 function restore(n){if(!server[n]){server[n]=lsJ('c_'+n,null)||{sha:null,docs:{},etag:null};queue[n]=lsJ('q_'+n,[])}}
-function view(n){const d={...server[n].docs};for(const o of queue[n]||[]){if(o.data==null)delete d[o.id];else d[o.id]=o.data}return d}
+function apply(d,o){if(o.data==null)delete d[o.id];else d[o.id]=o.merge?{...(d[o.id]||{}),...o.data}:o.data}
+function view(n){const d={...server[n].docs};for(const o of queue[n]||[])apply(d,o);return d}
 function emit(n){const d=view(n);for(const f of listeners[n]||[])f(d)}
 async function refresh(n,force){
   restore(n);
   const f=await readFile('data/'+n+'.json',force?null:server[n].etag);
   if(f.same)return false;
-  let docs={};if(f.text){try{docs=JSON.parse(f.text)||{}}catch(e){docs={}}}
+  let docs={};if(f.text){try{docs=JSON.parse(f.text)}catch(e){docs=null}
+    if(!docs||typeof docs!=='object'||Array.isArray(docs)){server[n]={...server[n],bad:true};persist(n);console.error('gg: data/'+n+'.json is unreadable; saving to it is paused so nothing gets overwritten');return false}}
   server[n]={sha:f.sha,docs,etag:f.etag||null};persist(n);emit(n);return true;
 }
 let chain=Promise.resolve();let syncing=0;
@@ -48,11 +50,12 @@ function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;
 function flushSoon(n){clearTimeout(flushSoon['t'+n]);flushSoon['t'+n]=setTimeout(()=>{chain=chain.then(()=>flush(n)).catch(e=>console.warn('flush',n,e))},350)}
 async function flush(n){
   if(!queue[n]||!queue[n].length)return;
+  if(server[n]&&server[n].bad){await refresh(n,true).catch(()=>{});if(server[n].bad){setTimeout(()=>flushSoon(n),30000);return}}
   syncing++;setSync();
   try{
     for(let attempt=0;attempt<5;attempt++){
       const take=queue[n].length;const ops=queue[n].slice(0,take);
-      const docs={...server[n].docs};for(const o of ops){if(o.data==null)delete docs[o.id];else docs[o.id]=o.data}
+      const docs={...server[n].docs};for(const o of ops)apply(docs,o);
       const body={message:'update '+n,content:enc(JSON.stringify(docs)),branch:cfg().branch};if(server[n].sha)body.sha=server[n].sha;
       let r;try{r=await gh('/contents/data/'+n+'.json',{method:'PUT',body:JSON.stringify(body)})}catch(e){r=null}
       if(r&&r.ok){const j=await r.json();server[n]={sha:j.content.sha,docs,etag:null};queue[n].splice(0,take);persist(n);if(!queue[n].length){flashSynced();break}continue}
@@ -62,9 +65,9 @@ async function flush(n){
     }
   }finally{syncing--;setSync()}
 }
-function write(path,data){
+function write(path,data,merge){
   const [n,id]=path.split('/');restore(n);
-  queue[n].push({id,data:data==null?null:JSON.parse(JSON.stringify(data))});
+  queue[n].push({id,data:data==null?null:JSON.parse(JSON.stringify(data)),merge:!!(merge&&data!=null)});
   persist(n);emit(n);flushSoon(n);setSync();
 }
 
@@ -95,7 +98,7 @@ function coll(n,filt){return{
     refresh(n,!server[n].sha).then(changed=>{if(!changed)fn(view(n));if(queue[n].length)flushSoon(n)}).catch(e=>{console.warn(n,e);fn(view(n))});
     return()=>{listeners[n]=(listeners[n]||[]).filter(x=>x!==fn)};
   }}}
-const db={collection:n=>coll(n),doc:p=>({set:async v=>write(p,v),delete:async()=>write(p,null)})};
+const db={collection:n=>coll(n),doc:p=>({set:async(v,o)=>write(p,v,o&&o.merge),delete:async()=>write(p,null)}),canMerge:true};
 
 let dev=lsGet('device');if(!dev){dev='dev_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);lsSet('device',dev)}
 const user={id:async()=>dev,me:async()=>({}),profiles:async()=>({}),can:async()=>true};
