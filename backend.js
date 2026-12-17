@@ -31,9 +31,26 @@ async function readFile(path,etag){
 const server={};   // name -> {sha, docs:{id:data}, etag}
 const queue={};    // name -> [{id,data|null}]
 const listeners={};// name -> [fn]
-function persist(n){lsSet('c_'+n,JSON.stringify(server[n]));lsSet('q_'+n,JSON.stringify(queue[n]||[]))}
+function lsTry(k,v){try{localStorage.setItem(K(k),v);return true}catch(e){return false}}
+let storageFull=false;
+function persist(n){const q=JSON.stringify(queue[n]||[]);
+  if(!lsTry('q_'+n,q)){ // free space: drop cached copies (they reload from GitHub), keep every queue
+    try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf(K('c_'))===0)localStorage.removeItem(k)}}catch(e){}
+    storageFull=!lsTry('q_'+n,q);}else storageFull=false;
+  lsSet('c_'+n,JSON.stringify(server[n]));setState()}
 function restore(n){if(!server[n]){server[n]=lsJ('c_'+n,null)||{sha:null,docs:{},etag:null};queue[n]=lsJ('q_'+n,[])}}
-function apply(d,o){if(o.data==null)delete d[o.id];else d[o.id]=o.merge?{...(d[o.id]||{}),...o.data}:o.data}
+const conflicts=[];
+function apply(d,o,real){if(o.data==null){delete d[o.id];return}
+  if(o.merge){d[o.id]={...(d[o.id]||{}),...o.data};return}
+  const cur=d[o.id],base=o.base;
+  if(real&&base&&cur&&typeof cur==='object'&&JSON.stringify(cur)!==JSON.stringify(base)){ // partner changed it since I opened it: keep their other fields
+    const out={...cur};const keys=new Set([...Object.keys(base),...Object.keys(o.data)]);
+    for(const k of keys){const b=JSON.stringify(base[k]),m=JSON.stringify(o.data[k]),c=JSON.stringify(cur[k]);
+      if(m===b)continue; // I didn't touch it
+      if(c!==b&&c!==m)conflicts.push({n:o.n,id:o.id,field:k});
+      if(o.data[k]===undefined)delete out[k];else out[k]=o.data[k]}
+    d[o.id]=out;return}
+  d[o.id]=o.data}
 function view(n){const d={...server[n].docs};for(const o of queue[n]||[])apply(d,o);return d}
 function emit(n){const d=view(n);for(const f of listeners[n]||[])f(d)}
 async function refresh(n,force){
@@ -45,8 +62,20 @@ async function refresh(n,force){
   server[n]={sha:f.sha,docs,etag:f.etag||null};persist(n);emit(n);return true;
 }
 let chain=Promise.resolve();let syncing=0;
-function setSync(){const el=document.getElementById('ggsync');if(el)el.style.opacity=syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}
-function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
+let failState='';
+function pending(){return Object.values(queue).reduce((a,q)=>a+((q&&q.length)||0),0)}
+function setState(){let el=document.getElementById('ggstate');
+  if(!el&&document.body){el=document.createElement('div');el.id='ggstate';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 6px);z-index:99999;font:600 12px -apple-system,system-ui,sans-serif;padding:5px 11px;border-radius:99px;background:rgba(20,20,24,.92);color:#fff;pointer-events:none;transition:opacity .3s;opacity:0';document.body.appendChild(el)}
+  if(!el||noteConflict.until>Date.now())return;const n=pending();let t='';
+  if(failState==='auth')t='⚠️ Sign-in expired — ☰ → Phone setup ('+n+' waiting)';
+  else if(storageFull)t='⚠️ Phone storage full — keep the app open until saved';
+  else if(n&&failState==='net')t='Offline — '+n+' waiting to save';
+  else if(n&&failState==='busy')t='Saving… ('+n+' waiting, retrying)';
+  else if(n&&syncing)t='Saving…';
+  el.textContent=t;el.style.opacity=t?'1':'0';el.style.background=/⚠️/.test(t)?'rgba(150,30,40,.95)':'rgba(20,20,24,.92)'}
+function noteConflict(c){const el=document.getElementById('ggstate');if(!el)return;el.textContent='Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', ');el.style.opacity='1';noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
+function setSync(){setState();const el=document.getElementById('ggsync');if(el)el.style.opacity=syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}
+function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=document.getElementById('ggstate');if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){st.textContent='Saved';st.style.opacity='1';clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
 function flushSoon(n){clearTimeout(flushSoon['t'+n]);flushSoon['t'+n]=setTimeout(()=>{chain=chain.then(()=>flush(n)).catch(e=>console.warn('flush',n,e))},350)}
 async function flush(n){
   if(!queue[n]||!queue[n].length)return;
@@ -55,19 +84,23 @@ async function flush(n){
   try{
     for(let attempt=0;attempt<5;attempt++){
       const take=queue[n].length;const ops=queue[n].slice(0,take);
-      const docs={...server[n].docs};for(const o of ops)apply(docs,o);
+      const docs={...server[n].docs};conflicts.length=0;for(const o of ops)apply(docs,{...o,n},true);
       const body={message:'update '+n,content:enc(JSON.stringify(docs)),branch:cfg().branch};if(server[n].sha)body.sha=server[n].sha;
       let r;try{r=await gh('/contents/data/'+n+'.json',{method:'PUT',body:JSON.stringify(body)})}catch(e){r=null}
-      if(r&&r.ok){const j=await r.json();server[n]={sha:j.content.sha,docs,etag:null};queue[n].splice(0,take);persist(n);if(!queue[n].length){flashSynced();break}continue}
+      if(r&&r.ok){const j=await r.json();server[n]={sha:j.content.sha,docs,etag:null};queue[n].splice(0,take);failState='';if(conflicts.length)noteConflict(conflicts.slice());persist(n);emit(n);if(!queue[n].length){flashSynced();break}continue}
+      if(r&&(r.status===401||r.status===403)){failState='auth';setTimeout(()=>flushSoon(n),60000);break}
       if(r&&(r.status===409||r.status===422)){await refresh(n,true);continue}
       // offline or other error: keep queued and retry later
-      setTimeout(()=>flushSoon(n),15000);break;
+      failState='net';setTimeout(()=>flushSoon(n),15000);break;
     }
+    if(queue[n].length&&!failState){failState='busy';setTimeout(()=>flushSoon(n),20000)} // still conflicting after 5 tries: keep it and try again
   }finally{syncing--;setSync()}
 }
 function write(path,data,merge){
   const [n,id]=path.split('/');restore(n);
-  queue[n].push({id,data:data==null?null:JSON.parse(JSON.stringify(data)),merge:!!(merge&&data!=null)});
+  const o={id,data:data==null?null:JSON.parse(JSON.stringify(data)),merge:!!(merge&&data!=null)};
+  if(!o.merge&&data!=null&&server[n].docs[id])o.base=JSON.parse(JSON.stringify(server[n].docs[id]));
+  queue[n].push(o);
   persist(n);emit(n);flushSoon(n);setSync();
 }
 
@@ -95,7 +128,7 @@ function coll(n,filt){return{
     const fn=d=>{let docs=Object.entries(d).map(([id,v])=>({id,data:()=>v}));if(filt)docs=docs.filter(x=>{const val=x.data()[filt.f];return val!=null&&val>=filt.v});cb({docs,metadata:{fromCache:false}})};
     (listeners[n]=listeners[n]||[]).push(fn);
     if(server[n].sha||Object.keys(server[n].docs).length)setTimeout(()=>fn(view(n)),0);
-    refresh(n,!server[n].sha).then(changed=>{if(!changed)fn(view(n));if(queue[n].length)flushSoon(n)}).catch(e=>{console.warn(n,e);fn(view(n))});
+    refresh(n,!server[n].sha).then(changed=>{if(!changed)fn(view(n));if(queue[n].length)flushSoon(n)}).catch(e=>{console.warn(n,e);fn(view(n));if(queue[n].length)flushSoon(n)});
     return()=>{listeners[n]=(listeners[n]||[]).filter(x=>x!==fn)};
   }}}
 const db={collection:n=>coll(n),doc:p=>({set:async(v,o)=>write(p,v,o&&o.merge),delete:async()=>write(p,null)}),canMerge:true};
