@@ -65,7 +65,7 @@ let chain=Promise.resolve();let syncing=0;
 let failState='';
 function pending(){return Object.values(queue).reduce((a,q)=>a+((q&&q.length)||0),0)}
 function setState(){let el=document.getElementById('ggstate');
-  if(!el&&document.body){el=document.createElement('div');el.id='ggstate';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 6px);z-index:99999;font:600 12px -apple-system,system-ui,sans-serif;padding:5px 11px;border-radius:99px;background:rgba(20,20,24,.92);color:#fff;pointer-events:none;transition:opacity .3s;opacity:0';document.body.appendChild(el)}
+  if(!el&&document.body){el=document.createElement('div');el.id='ggstate';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 144px);z-index:99999;font:600 12px -apple-system,system-ui,sans-serif;padding:5px 11px;border-radius:99px;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;background:rgba(20,20,24,.92);color:#fff;pointer-events:none;transition:opacity .3s;opacity:0';document.body.appendChild(el)}
   if(!el||noteConflict.until>Date.now())return;const n=pending();let t='';
   if(failState==='auth')t='⚠️ Sign-in expired — ☰ → Phone setup ('+n+' waiting)';
   else if(storageFull)t='⚠️ Phone storage full — keep the app open until saved';

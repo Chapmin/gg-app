@@ -73,7 +73,7 @@ async function boot(){
   html=html||cached;
   if(!html)return setup('Can’t reach GitHub. Check your connection and try again.');
   html=html.replace('<head>','<head><meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">');
-  html=html.replace('</body>','<div id="ggsync" style="position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:8px;z-index:9998;width:8px;height:8px;border-radius:50%;background:#f0386e;opacity:0;transition:opacity .3s;pointer-events:none" title="Syncing"></div></body>');
+  html=html.replace('</body>','<div id="ggsync" style="display:none;position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:8px;z-index:9998;width:8px;height:8px;border-radius:50%;background:#f0386e;opacity:0;transition:opacity .3s;pointer-events:none" title="Syncing"></div></body>');
   try{mount(html)}catch(err){return setup('Couldn’t start the app: '+(err&&err.message||err))}C.attach();
 }
 boot();
