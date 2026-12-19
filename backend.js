@@ -64,18 +64,87 @@ async function refresh(n,force){
 let chain=Promise.resolve();let syncing=0;
 let failState='';
 function pending(){return Object.values(queue).reduce((a,q)=>a+((q&&q.length)||0),0)}
-function setState(){let el=document.getElementById('ggstate');
-  if(!el&&document.body){el=document.createElement('div');el.id='ggstate';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 144px);z-index:99999;font:600 12px -apple-system,system-ui,sans-serif;padding:5px 11px;border-radius:99px;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;background:rgba(20,20,24,.92);color:#fff;pointer-events:none;transition:opacity .3s;opacity:0';document.body.appendChild(el)}
+// One live region: page-first, above the deliberate Journey/header overlap,
+// or in-flow at the head of an open sheet. Reserve space for fixed scenes.
+let statusNode=null,statusSheet=null,statusSheetIn=null,statusObserver=null,statusResize=null,statusStyle=null,statusInSheet=false;
+function ensureStatusStyles(){
+  if(!document.head)return;
+  if(!statusStyle){
+    statusStyle=document.createElement('style');statusStyle.id='ggstate-layout';
+    statusStyle.textContent=`
+      #ggstate[data-gg-page] {position:relative;z-index:31}
+      body.envon #ggstate[data-gg-page] {max-height:max(calc(env(safe-area-inset-top,0px) + 28px),40vh);max-height:max(calc(env(safe-area-inset-top,0px) + 28px),40dvh);overflow-y:auto;overscroll-behavior:contain}
+      html[data-gg-status-room] #envw,html[data-gg-status-room] #qw {top:var(--gg-status-room);height:calc(100vh - var(--gg-status-room));height:calc(100dvh - var(--gg-status-room))}
+      html[data-gg-status-room] #envw .ecorner {top:10px}
+      html[data-gg-status-room] #qw .qtitle {top:.2%}
+      html[data-gg-status-room] #qw .qmenu,html[data-gg-status-room] #qw .qhelp {top:8px}
+    `;
+  }
+  if(statusStyle.parentNode!==document.head)document.head.appendChild(statusStyle);
+}
+function reserveStatusSpace(){
+  const el=statusNode,root=document.documentElement;if(!el||!root)return;
+  const active=!!el.textContent&&!statusInSheet&&!!el.parentNode;
+  const h=active&&typeof el.getBoundingClientRect==='function'?Math.ceil(el.getBoundingClientRect().height)+12:0;
+  if(h>12){root.style.setProperty('--gg-status-room',h+'px');root.setAttribute('data-gg-status-room','')}
+  else{root.style.removeProperty('--gg-status-room');root.removeAttribute('data-gg-status-room')}
+  if(active&&el.scrollHeight>el.clientHeight+1)el.setAttribute('tabindex','0');else el.removeAttribute('tabindex');
+}
+function updateStatusLayout(){
+  const el=statusNode;if(!el)return;
+  const active=!!el.textContent;
+  if(statusInSheet)el.removeAttribute('data-gg-page');else el.setAttribute('data-gg-page','');
+  el.style.opacity=active?'1':'0';
+  el.style.padding=active?(statusInSheet?'6px 10px':'calc(6px + env(safe-area-inset-top,0px)) 10px 6px'):'0';
+  el.style.margin=active?(statusInSheet?'0 0 8px':'0 0 12px'):'0';
+  reserveStatusSpace();
+}
+function placeStatus(){
+  const el=statusNode;if(!el||!document.body)return;
+  ensureStatusStyles();
+  const sheet=document.getElementById('sheet'),inside=document.getElementById('sheetIn'),view=document.getElementById('view');
+  if(sheet!==statusSheet||inside!==statusSheetIn){
+    if(statusObserver)statusObserver.disconnect();
+    statusSheet=sheet;statusSheetIn=inside;
+    if(sheet&&inside&&typeof MutationObserver!=='undefined'){
+      statusObserver=new MutationObserver(placeStatus);
+      statusObserver.observe(sheet,{attributes:true,attributeFilter:['class']});
+      statusObserver.observe(inside,{childList:true});
+    }
+  }
+  statusInSheet=!!(sheet&&inside&&sheet.classList.contains('open'));
+  if(statusInSheet){
+    if(inside.firstChild!==el)inside.insertBefore(el,inside.firstChild);
+  }else if(view&&view.parentNode){
+    if(view.parentNode.firstChild!==el)view.parentNode.insertBefore(el,view.parentNode.firstChild);
+  }else if(document.body.firstChild!==el)document.body.insertBefore(el,document.body.firstChild);
+  updateStatusLayout();
+}
+function ensureStatus(){
+  if(!document.body)return null;
+  if(!statusNode){const el=document.createElement('div');el.id='ggstate';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.setAttribute('aria-atomic','true');
+    el.style.cssText='position:relative;display:block;box-sizing:border-box;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:center;font:600 .875rem/1.4 -apple-system,system-ui,sans-serif;padding:0;margin:0;border-radius:12px;color:#fff;opacity:0';
+    statusNode=el;
+    if(typeof ResizeObserver!=='undefined'){statusResize=new ResizeObserver(reserveStatusSpace);statusResize.observe(el)}
+  }
+  placeStatus();return statusNode;
+}
+function writeStatus(el,t){
+  if(el.textContent!==t)el.textContent=t;
+  el.style.background=/⚠️/.test(t)?'#961e28':'#18181c';
+  updateStatusLayout();
+}
+function setState(){const el=ensureStatus();
   if(!el||noteConflict.until>Date.now())return;const n=pending();let t='';
   if(failState==='auth')t='⚠️ Sign-in expired — ☰ → Phone setup ('+n+' waiting)';
   else if(storageFull)t='⚠️ Phone storage full — keep the app open until saved';
   else if(n&&failState==='net')t='Offline — '+n+' waiting to save';
   else if(n&&failState==='busy')t='Saving… ('+n+' waiting, retrying)';
   else if(n&&syncing)t='Saving…';
-  el.textContent=t;el.style.opacity=t?'1':'0';el.style.background=/⚠️/.test(t)?'rgba(150,30,40,.95)':'rgba(20,20,24,.92)'}
-function noteConflict(c){const el=document.getElementById('ggstate');if(!el)return;el.textContent='Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', ');el.style.opacity='1';noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
+  writeStatus(el,t)}
+function noteConflict(c){const el=ensureStatus();if(!el)return;writeStatus(el,'Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', '));noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
 function setSync(){setState();const el=document.getElementById('ggsync');if(el)el.style.opacity=syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}
-function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=document.getElementById('ggstate');if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){st.textContent='Saved';st.style.opacity='1';clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
+function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=ensureStatus();if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){writeStatus(st,'Saved');clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
 function flushSoon(n){clearTimeout(flushSoon['t'+n]);flushSoon['t'+n]=setTimeout(()=>{chain=chain.then(()=>flush(n)).catch(e=>console.warn('flush',n,e))},350)}
 async function flush(n){
   if(!queue[n]||!queue[n].length)return;
@@ -118,7 +187,7 @@ async function poll(){
 }
 setInterval(poll,5000);
 window.addEventListener('focus',()=>poll());window.addEventListener('pageshow',()=>poll());
-function attach(){document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)}})}
+function attach(){setState();document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)}})}
 window.addEventListener('online',()=>{for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)});
 
 function coll(n,filt){return{
