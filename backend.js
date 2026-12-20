@@ -32,12 +32,24 @@ const server={};   // name -> {sha, docs:{id:data}, etag}
 const queue={};    // name -> [{id,data|null}]
 const listeners={};// name -> [fn]
 function lsTry(k,v){try{localStorage.setItem(K(k),v);return true}catch(e){return false}}
+// A successful write to one collection cannot make another queue durable.
+const failedQueuePersists=new Set();
 let storageFull=false;
-function persist(n){const q=JSON.stringify(queue[n]||[]);
-  if(!lsTry('q_'+n,q)){ // free space: drop cached copies (they reload from GitHub), keep every queue
+function persistQueue(n){const q=JSON.stringify(queue[n]||[]);
+  let ok=lsTry('q_'+n,q);
+  if(!ok){ // existing recovery: evict only reloadable cached copies, never queues
     try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf(K('c_'))===0)localStorage.removeItem(k)}}catch(e){}
-    storageFull=!lsTry('q_'+n,q);}else storageFull=false;
-  lsSet('c_'+n,JSON.stringify(server[n]));setState()}
+    ok=lsTry('q_'+n,q);
+  }
+  if(ok)failedQueuePersists.delete(n);else failedQueuePersists.add(n);
+  storageFull=failedQueuePersists.size>0;return ok;
+}
+function retryFailedQueues(){for(const n of [...failedQueuePersists])persistQueue(n)}
+function persist(n){
+  if(persistQueue(n))retryFailedQueues(); // once per failed collection, never recursive
+  if(!storageFull)lsSet('c_'+n,JSON.stringify(server[n])); // prioritize queues over reloadable caches
+  setSync();
+}
 function restore(n){if(!server[n]){server[n]=lsJ('c_'+n,null)||{sha:null,docs:{},etag:null};queue[n]=lsJ('q_'+n,[])}}
 const conflicts=[];
 function apply(d,o,real){if(o.data==null){delete d[o.id];return}
@@ -135,16 +147,17 @@ function writeStatus(el,t){
   updateStatusLayout();
 }
 function setState(){const el=ensureStatus();
-  if(!el||noteConflict.until>Date.now())return;const n=pending();let t='';
+  if(!el)return;const n=pending();let t='';
+  if(storageFull){noteConflict.until=0;clearTimeout(noteConflict.t);writeStatus(el,'⚠️ Phone storage full — keep the app open until saved'+(failState==='auth'?' · Sign-in expired — ☰ → Phone setup':''));return}
+  if(noteConflict.until>Date.now())return;
   if(failState==='auth')t='⚠️ Sign-in expired — ☰ → Phone setup ('+n+' waiting)';
-  else if(storageFull)t='⚠️ Phone storage full — keep the app open until saved';
   else if(n&&failState==='net')t='Offline — '+n+' waiting to save';
   else if(n&&failState==='busy')t='Saving… ('+n+' waiting, retrying)';
   else if(n&&syncing)t='Saving…';
   writeStatus(el,t)}
-function noteConflict(c){const el=ensureStatus();if(!el)return;writeStatus(el,'Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', '));noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
-function setSync(){setState();const el=document.getElementById('ggsync');if(el)el.style.opacity=syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}
-function flashSynced(){const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=ensureStatus();if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){writeStatus(st,'Saved');clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
+function noteConflict(c){if(storageFull){setState();return}const el=ensureStatus();if(!el)return;writeStatus(el,'Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', '));noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
+function setSync(){setState();const el=document.getElementById('ggsync');if(el){if(storageFull)el.style.background='#f0386e';el.style.opacity=storageFull||syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}}
+function flashSynced(){if(storageFull){setSync();return}const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=ensureStatus();if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){writeStatus(st,'Saved');clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
 function flushSoon(n){clearTimeout(flushSoon['t'+n]);flushSoon['t'+n]=setTimeout(()=>{chain=chain.then(()=>flush(n)).catch(e=>console.warn('flush',n,e))},350)}
 async function flush(n){
   if(!queue[n]||!queue[n].length)return;
@@ -187,8 +200,8 @@ async function poll(){
 }
 setInterval(poll,5000);
 window.addEventListener('focus',()=>poll());window.addEventListener('pageshow',()=>poll());
-function attach(){setState();document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)}})}
-window.addEventListener('online',()=>{for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)});
+function attach(){setState();document.addEventListener('visibilitychange',()=>{retryFailedQueues();setSync();if(!document.hidden){poll();for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)}})}
+window.addEventListener('online',()=>{retryFailedQueues();setSync();for(const n in queue)if(queue[n]&&queue[n].length)flushSoon(n)});
 
 function coll(n,filt){return{
   where(f,op,v){return coll(n,{f,op,v})},
