@@ -14,17 +14,45 @@ async function gh(path,opts={}){
   const r=await fetch(API+'/repos/'+c.repo+path,{...opts,cache:'no-store',headers:{Authorization:'Bearer '+c.token,Accept:opts.accept||'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.etag?{'If-None-Match':opts.etag}:{})}});
   return r;
 }
-const dec=b64=>new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+const decodeBase64=b64=>Uint8Array.from(atob(b64.replace(/\s/g,'')),c=>c.charCodeAt(0));
 const enc=str=>{const b=new TextEncoder().encode(str);let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)};
 
+function validBlobMetadata(j){
+  return j&&Number.isSafeInteger(j.size)&&j.size>0&&typeof j.sha==='string'&&/^[a-f0-9]{40}$/i.test(j.sha);
+}
+async function verifiedBlobText(bytes,j){
+  // Both inline and raw paths must bind the exact bytes to the Contents Git blob SHA.
+  if(!validBlobMetadata(j)||bytes.length!==j.size)throw Error('blob metadata or size mismatch');
+  const prefix=new TextEncoder().encode('blob '+bytes.length+'\0');
+  const object=new Uint8Array(prefix.length+bytes.length);object.set(prefix);object.set(bytes,prefix.length);
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-1',object));
+  const sha=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+  if(sha!==j.sha.toLowerCase())throw Error('blob hash mismatch');
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  if(!text)throw Error('empty body');
+  return text;
+}
+async function verifiedRawFile(path,j){
+  const rr=await gh('/contents/'+path+'?ref='+cfg().branch,{accept:'application/vnd.github.raw'});
+  if(!rr.ok)throw Error('raw request failed');
+  return verifiedBlobText(new Uint8Array(await rr.arrayBuffer()),j);
+}
 async function readFile(path,etag){
   const r=await gh('/contents/'+path+'?ref='+cfg().branch,{etag});
   if(r.status===304)return{same:true};
   if(r.status===404)return{sha:null,text:null};
   if(!r.ok)throw Object.assign(new Error('GitHub '+r.status),{status:r.status});
-  const j=await r.json();let text=j.content?dec(j.content):'';
-  if(!text&&j.size>0){const rr=await gh('/contents/'+path+'?ref='+cfg().branch,{accept:'application/vnd.github.raw'});text=await rr.text()}
-  return{sha:j.sha,text,etag:r.headers.get('ETag')};
+  try{
+    const j=await r.json();
+    if(!validBlobMetadata(j)||(j.content!=null&&typeof j.content!=='string'))throw Error('invalid blob metadata');
+    if(j.content){
+      if(j.encoding!=null&&j.encoding!=='base64')throw Error('invalid inline encoding');
+      const text=await verifiedBlobText(decodeBase64(j.content),j);
+      return{sha:j.sha,text,etag:r.headers.get('ETag')};
+    }
+    const text=await verifiedRawFile(path,j);
+    return{sha:j.sha,text,etag:r.headers.get('ETag'),raw:true};
+  }catch(e){throw Object.assign(new Error('File could not be verified'),{integrity:true})}
 }
 
 /* ---- collections ---- */
@@ -65,20 +93,30 @@ function apply(d,o,real){if(o.data==null){delete d[o.id];return}
   d[o.id]=o.data}
 function view(n){const d={...server[n].docs};for(const o of queue[n]||[])apply(d,o);return d}
 function emit(n){const d=view(n);for(const f of listeners[n]||[])f(d)}
+function holdUnreadable(n){
+  server[n]={...server[n],bad:true};persist(n);
+  console.error('gg: data/'+n+'.json is unreadable; saving to it is paused so nothing gets overwritten');return false;
+}
 async function refresh(n,force){
   restore(n);
-  const f=await readFile('data/'+n+'.json',force?null:server[n].etag);
+  let f;
+  try{f=await readFile('data/'+n+'.json',force?null:server[n].etag)}
+  catch(e){if(e.integrity)return holdUnreadable(n);throw e}
   if(f.same)return false;
+  // A failed read must not be cleared by a later missing or empty response.
+  if(server[n].bad&&(!f.sha||!f.text))return holdUnreadable(n);
   let docs={};if(f.text){try{docs=JSON.parse(f.text)}catch(e){docs=null}
-    if(!docs||typeof docs!=='object'||Array.isArray(docs)){server[n]={...server[n],bad:true};persist(n);console.error('gg: data/'+n+'.json is unreadable; saving to it is paused so nothing gets overwritten');return false}}
+    if(!docs||typeof docs!=='object'||Array.isArray(docs)||typeof docs.message==='string')return holdUnreadable(n)}
   server[n]={sha:f.sha,docs,etag:f.etag||null};persist(n);emit(n);return true;
 }
 let chain=Promise.resolve();let syncing=0;
 let failState='';
+let historyUnavailable=false;
 function pending(){return Object.values(queue).reduce((a,q)=>a+((q&&q.length)||0),0)}
+function hasUnreadable(){return Object.values(server).some(s=>s.bad)}
 // One live region: page-first, above the deliberate Journey/header overlap,
 // or in-flow at the head of an open sheet. Reserve space for fixed scenes.
-let statusNode=null,statusSheet=null,statusSheetIn=null,statusObserver=null,statusResize=null,statusStyle=null,statusInSheet=false;
+let statusNode=null,statusSheet=null,statusSheetIn=null,statusObserver=null,statusResize=null,statusStyle=null,statusInSheet=false,statusBaseText='';
 function ensureStatusStyles(){
   if(!document.head)return;
   if(!statusStyle){
@@ -142,6 +180,8 @@ function ensureStatus(){
   placeStatus();return statusNode;
 }
 function writeStatus(el,t){
+  statusBaseText=t;
+  if(historyUnavailable)t+=(t?' · ':'')+'⚠️ Imported workout history unavailable — totals may be incomplete. Reconnect or reopen to retry.';
   if(el.textContent!==t)el.textContent=t;
   el.style.background=/⚠️/.test(t)?'#961e28':'#18181c';
   updateStatusLayout();
@@ -149,15 +189,16 @@ function writeStatus(el,t){
 function setState(){const el=ensureStatus();
   if(!el)return;const n=pending();let t='';
   if(storageFull){noteConflict.until=0;clearTimeout(noteConflict.t);writeStatus(el,'⚠️ Phone storage full — keep the app open until saved'+(failState==='auth'?' · Sign-in expired — ☰ → Phone setup':''));return}
+  if(hasUnreadable()){writeStatus(el,'⚠️ Stored data could not be verified — affected saves paused'+(n?' ('+n+' waiting)':''));return}
   if(noteConflict.until>Date.now())return;
   if(failState==='auth')t='⚠️ Sign-in expired — ☰ → Phone setup ('+n+' waiting)';
   else if(n&&failState==='net')t='Offline — '+n+' waiting to save';
   else if(n&&failState==='busy')t='Saving… ('+n+' waiting, retrying)';
   else if(n&&syncing)t='Saving…';
   writeStatus(el,t)}
-function noteConflict(c){if(storageFull){setState();return}const el=ensureStatus();if(!el)return;writeStatus(el,'Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', '));noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
+function noteConflict(c){if(storageFull||hasUnreadable()){setState();return}const el=ensureStatus();if(!el)return;writeStatus(el,'Your partner edited this too — both changes kept, yours on '+c.map(x=>x.field).slice(0,3).join(', '));noteConflict.until=Date.now()+4000;clearTimeout(noteConflict.t);noteConflict.t=setTimeout(setState,4050)}
 function setSync(){setState();const el=document.getElementById('ggsync');if(el){if(storageFull)el.style.background='#f0386e';el.style.opacity=storageFull||syncing||Object.values(queue).some(q=>q&&q.length)?'1':'0'}}
-function flashSynced(){if(storageFull){setSync();return}const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=ensureStatus();if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){writeStatus(st,'Saved');clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
+function flashSynced(){if(storageFull||hasUnreadable()){setSync();return}const el=document.getElementById('ggsync');if(!el)return;el.style.background='#34c759';el.style.opacity='1';const st=ensureStatus();if(st&&!failState&&!storageFull&&!(noteConflict.until>Date.now())){writeStatus(st,'Saved');clearTimeout(flashSynced.s);flashSynced.s=setTimeout(setState,1200)}clearTimeout(flashSynced.t);flashSynced.t=setTimeout(()=>{el.style.background='#f0386e';setSync()},1200)}
 function flushSoon(n){clearTimeout(flushSoon['t'+n]);flushSoon['t'+n]=setTimeout(()=>{chain=chain.then(()=>flush(n)).catch(e=>console.warn('flush',n,e))},350)}
 async function flush(n){
   if(!queue[n]||!queue[n].length)return;
@@ -165,6 +206,7 @@ async function flush(n){
   syncing++;setSync();
   try{
     for(let attempt=0;attempt<5;attempt++){
+      if(server[n].bad){setTimeout(()=>flushSoon(n),30000);return}
       const take=queue[n].length;const ops=queue[n].slice(0,take);
       const docs={...server[n].docs};conflicts.length=0;for(const o of ops)apply(docs,{...o,n},true);
       const body={message:'update '+n,content:enc(JSON.stringify(docs)),branch:cfg().branch};if(server[n].sha)body.sha=server[n].sha;
@@ -239,10 +281,33 @@ const sample={
 
 window.ggBackend=true;
 window.claude={use:async n=>n==='db'?db:n==='user'?user:n==='sample'?(cfg().ai?sample:null):null};
+// Imported history is not a collection dictionary. Validate the consumer's
+// compact workout shape before either caching or returning a snapshot. Do not
+// repair or normalize old entries; a bad response cannot replace a good cache.
+function historyResult(history){
+  const unavailable=history===null;
+  if(historyUnavailable!==unavailable){historyUnavailable=unavailable;try{const el=ensureStatus();if(el)writeStatus(el,statusBaseText)}catch(e){}}
+  return history;
+}
+function parseHistory(text){
+  try{
+    const h=JSON.parse(text);
+    if(!h||typeof h!=='object'||Array.isArray(h)||!Array.isArray(h.ex)||!Array.isArray(h.w)||!Array.isArray(h.y))return null;
+    if(!h.ex.every(ex=>typeof ex==='string'&&ex.trim().length>0))return null;
+    const knownIndex=i=>((typeof i==='number'&&Number.isSafeInteger(i))||(typeof i==='string'&&/^(0|[1-9]\d*)$/.test(i)))&&Number(i)>=0&&Number(i)<h.ex.length;
+    const validWorkout=w=>w&&typeof w==='object'&&!Array.isArray(w)&&typeof w.d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(w.d)&&typeof w.n==='string'&&Array.isArray(w.s)&&w.s.every(s=>Array.isArray(s)&&s.length>=3&&knownIndex(s[0]));
+    return h.w.every(validWorkout)&&h.y.every(validWorkout)?h:null;
+  }catch(e){return null}
+}
 window.ggHistory=async()=>{
-  const cached=lsJ('history',null);
-  try{const f=await readFile('data/history.json',null);if(f.text){lsSet('history',f.text);return JSON.parse(f.text)}}catch(e){}
-  return cached;
+  try{
+    const f=await readFile('data/history.json',null);
+    const history=f.text?parseHistory(f.text):null;
+    if(history){lsSet('history',f.text);return historyResult(history)}
+  }catch(e){}
+  // Re-read the cache after the attempt: another successful request may have
+  // refreshed it in the meantime. Null means unavailable, not known-empty.
+  return historyResult(parseHistory(lsGet('history')));
 };
 window.ggCfg={get:cfg,set:(k,v)=>lsSet(k,v),readFile,gh,attach,pending:()=>Object.values(queue).reduce((a,q)=>a+(q?q.length:0),0)};
 })();
