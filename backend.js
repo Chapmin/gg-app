@@ -268,11 +268,11 @@ async function shrink(blob){
 const sample={
   limits:async()=>({images:true}),
   json:async(prompt,opts={})=>{
-    const key=cfg().ai;if(!key)throw Object.assign(new Error('No AI key on this phone'),{code:'not_granted'});
+    const key=String(cfg().ai||'').trim();if(!key)throw Object.assign(new Error('No AI key on this phone'),{code:'not_granted'});
     const content=[];for(const im of opts.images||[])content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await shrink(im)}});
     content.push({type:'text',text:prompt+'\n\nReply with the JSON only, no other text.'});
     const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:lsGet('model','claude-sonnet-5-5'),max_tokens:1500,messages:[{role:'user',content}]})});
-    if(!r.ok){let m='AI error '+r.status;try{m=(await r.json()).error.message||m}catch(e){}throw new Error(m)}
+    if(!r.ok){let m='AI error '+r.status;try{m=(await r.json()).error.message||m}catch(e){}throw Object.assign(new Error(m),r.status===401||r.status===403?{code:'bad_key'}:r.status===429?{code:'rate_limited'}:{})}
     const j=await r.json();const t=(j.content||[]).map(x=>x.text||'').join('');
     const a=Math.min(...['{','['].map(ch=>{const i=t.indexOf(ch);return i<0?1e9:i}));const b=Math.max(t.lastIndexOf('}'),t.lastIndexOf(']'));
     return JSON.parse(t.slice(a,b+1));
