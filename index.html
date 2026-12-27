@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'nonce-ByVyZ22u7XN_jtOfn9rbpCbJ' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://chapmin.github.io data: blob:; media-src 'self' https://chapmin.github.io data: blob:; connect-src 'self' https://api.github.com https://api.anthropic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Gains &amp; Grains</title>
 <meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
@@ -21,7 +22,7 @@ button:disabled{opacity:.6}.err{color:#ff8f8f;text-align:center;font-size:14px;m
 </style></head><body>
 <div class="box" id="root"><div class="spin"></div></div>
 <script src="backend.js"></script>
-<script>
+<script nonce="ByVyZ22u7XN_jtOfn9rbpCbJ">
 (()=>{
 const root=document.getElementById('root');const C=window.ggCfg;
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -58,7 +59,7 @@ function mount(html){
   document.head.replaceChildren(...[...d.head.childNodes].map(n=>document.importNode(n,true)));
   document.body.replaceChildren(...[...d.body.childNodes].map(n=>document.importNode(n,true)));
   for(const a of d.body.attributes)document.body.setAttribute(a.name,a.value);
-  for(const old of document.querySelectorAll('script')){const s=document.createElement('script');for(const a of old.attributes)s.setAttribute(a.name,a.value);s.textContent=old.textContent;old.replaceWith(s)}
+  for(const old of document.querySelectorAll('script')){const s=document.createElement('script');for(const a of old.attributes)s.setAttribute(a.name,a.value);s.setAttribute('nonce','ByVyZ22u7XN_jtOfn9rbpCbJ');s.textContent=old.textContent;old.replaceWith(s)}
 }
 window.addEventListener('error',e=>{const v=document.getElementById('view');if(v&&!v.innerHTML.trim())v.innerHTML='<div style="padding:20px;color:#ff8f8f">Error: '+String(e.message||'unknown').replace(/</g,'&lt;')+'</div>'});
 async function boot(){
