@@ -100,11 +100,15 @@ function holdUnreadable(n){
 async function refresh(n,force){
   restore(n);
   let f;
-  try{f=await readFile('data/'+n+'.json',force?null:server[n].etag)}
+  // A held (unreadable) collection is always re-read in full: a 304 against the old
+  // ETag would otherwise keep a transient bad response flagged forever.
+  try{f=await readFile('data/'+n+'.json',force||server[n].bad?null:server[n].etag)}
   catch(e){if(e.integrity)return holdUnreadable(n);throw e}
   if(f.same)return false;
   // A failed read must not be cleared by a later missing or empty response.
-  if(server[n].bad&&(!f.sha||!f.text))return holdUnreadable(n);
+  // (A collection that never had a verified file may clear on a 404: a PUT without a
+  // sha cannot overwrite an existing file, GitHub rejects it and we re-read.)
+  if(server[n].bad&&(!f.sha||!f.text)&&(f.sha||server[n].sha))return holdUnreadable(n);
   let docs={};if(f.text){try{docs=JSON.parse(f.text)}catch(e){docs=null}
     if(!docs||typeof docs!=='object'||Array.isArray(docs)||typeof docs.message==='string')return holdUnreadable(n)}
   server[n]={sha:f.sha,docs,etag:f.etag||null};persist(n);emit(n);return true;
@@ -233,6 +237,9 @@ let lastHead=null,headEtag=null;
 async function poll(){
   if(document.hidden||!cfg().token)return;
   try{
+    // Re-verify held collections every 15s so a transient bad response clears on its own.
+    const held=Object.keys(listeners).filter(n=>server[n]&&server[n].bad);
+    if(held.length&&Date.now()-(poll.held||0)>15000){poll.held=Date.now();await Promise.all(held.map(n=>refresh(n,true).catch(()=>{})))}
     const r=await gh('/commits/'+cfg().branch,{etag:headEtag,accept:'application/vnd.github.sha'});
     if(r.status===304)return;
     if(!r.ok)return;
